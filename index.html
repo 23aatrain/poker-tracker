@@ -159,6 +159,12 @@ details summary{cursor:pointer;font-weight:600}
       <h2>Net by month</h2>
       <div class="fig short" id="monFig"><svg id="monSvg" role="img" aria-label="Net by month chart"></svg><div class="tip" id="monTip"></div></div>
     </div>
+    <div class="card sec" id="mttCard" hidden>
+      <h2 id="mttTitle">Tournaments</h2>
+      <p class="sub" style="margin:-6px 0 6px" id="mttSum"></p>
+      <ul class="list" id="mttList"></ul>
+      <div class="actions"><button class="btn ghost" type="button" id="mttMore" hidden>Show all</button></div>
+    </div>
     <div class="sec cols">
       <div><h2>Cash game swings</h2><div id="variance"></div></div>
       <div><h2>Trips and series</h2><p class="sub" style="margin-top:-6px">Live play grouped by run of days. Tap one to see its full report.</p><div id="trips"></div></div>
@@ -210,7 +216,7 @@ const pc=v=>v==null||!isFinite(v)?'—':Math.round(v*1000)/10+'%';
 const KIND={cash:'Cash',mtt:'Tournament',online:'Online'};
 const GAMES=['NLH','PLO','2-7 Draw','Mixed (NLH/PLO)','Mixed games','Stud','Limit Hold\'em'];
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-const S={rows:[],live:null,view:'log',kind:'cash',editId:null,show:{all:true,mtt:true,cash:true,online:true},histN:60};
+const S={rows:[],live:null,view:'log',kind:'cash',editId:null,mttAll:false,show:{all:true,mtt:true,cash:true,online:true},histN:60};
 let undo=null,toastT=0,liveT=0,loaded=false;
 const API='https://script.google.com/macros/s/AKfycbxdraOKrwu_1c5tz36PW_7wLGiLDnYah_GCr6WJSmW-0L6Gw6F-GWpBNmdnmCuaDjKqLg/exec';
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
@@ -350,12 +356,21 @@ function siteTable(rs){const m=group(rs,r=>r.venue),all=osum(rs);return table([{
 function onlineTable(rs,id){const byM=[...group(rs,r=>String(r.date).slice(0,7))].sort((a,b)=>b[0].localeCompare(a[0])).slice(0,24);
   return table([{t:'Month'},{t:'Deposits',n:1},{t:'Withdrawals',n:1},{t:'Net',n:1}],byM.map(([k,x],i)=>{const o=osum(x),sites=[...new Set(x.map(r=>r.venue))].join(', ');
     return `<tr class="click" data-x="${id}${i}" aria-expanded="false" tabindex="0">${td('▸ '+esc(new Date(k+'-15').toLocaleDateString('en-US',{month:'short',year:'numeric'}))+'<div class="sub">'+esc(sites)+'</div>')}${td(money(o.dep,false),1)}${td(money(o.wd,false),1)}${td(money(o.net),1,cls(o.net))}</tr><tr hidden data-xr="${id}${i}"><td colspan="4">${siteTable(x)}<ul class="list">${[...x].sort(byNew).map(r=>li(r)).join('')}</ul></td></tr>`}))}
+/* every tournament in the chosen year or period; hidden on All time, where History covers it */
+const MTT_FIRST=25;
+function renderMttList(mtt,M){const p=$('pSel').value||'all';$('mttCard').hidden=p==='all';if(p==='all')return;
+  const rs=[...mtt].sort(byNew),n=rs.length;
+  $('mttTitle').textContent=/^\d{4}$/.test(p)?p+' tournaments':'Tournaments in this period';
+  $('mttSum').textContent=n?`${n} tournament${n===1?'':'s'} · ${M.ent} entr${M.ent===1?'y':'ies'} · ${M.cashes} cashed · ${money(M.net)}`:'';
+  $('mttList').innerHTML=(S.mttAll?rs:rs.slice(0,MTT_FIRST)).map(r=>li(r)).join('')||'<li><span></span><span class="mute">No tournaments in this period.</span><span></span></li>';
+  $('mttMore').hidden=S.mttAll||n<=MTT_FIRST;$('mttMore').textContent=`Show all ${n}`}
+$('mttMore').onclick=()=>{S.mttAll=true;renderReports()};
 function renderReports(){const rows=filtered(),cash=rows.filter(r=>r.kind==='cash'),mtt=rows.filter(r=>r.kind==='mtt'),onl=rows.filter(r=>r.kind==='online');
   const A=agg(rows),C=agg(cash),M=agg(mtt),O=agg(onl);
   $('gNote').hidden=!$('gSel').value;
   $('tiles').innerHTML=tile('Total net',money(A.net),`${A.n} results`,cls(A.net))+tile('Live cash',money(C.net),C.rate==null?`${C.n} sessions`:`${money(C.rate)}/hr over ${Math.round(C.hours)}h`,cls(C.net))+tile('Live tournaments',money(M.net),`ROI ${pct(M.roi)} on ${money(M.buy,false)}`,cls(M.net))+tile('Tournament cash %',pc(M.itm),`${M.cashes} cashes in ${M.ent} entries`)+tile('Online',money(O.net),(m=>`${m} month${m===1?'':'s'}`)(new Set(onl.map(r=>String(r.date).slice(0,7))).size),cls(O.net));
   $('tOnline').innerHTML=onlineTable(onl,'o');
-  drawRun(rows);drawMonths(rows);
+  drawRun(rows);drawMonths(rows);renderMttList(mtt,M);
   /* variance */
   const hs=cash.filter(r=>r.hours>0);let sd=null;if(hs.length>2&&C.rate!=null){let ss=0;for(const r of hs){ss+=(num(r.net)-C.rate*r.hours)**2}sd=Math.sqrt(ss/C.hours)}
   let peak=0,run=0,dd=0;for(const r of [...rows].sort((a,b)=>String(a.date).localeCompare(String(b.date)))){run+=num(r.net);peak=Math.max(peak,run);dd=Math.min(dd,run-peak)}
@@ -443,7 +458,7 @@ function periodUI(){const c=$('pSel').value==='custom';$('fromL').hidden=!c;$('t
 function fillPeriods(){const cur=$('pSel').value,ys=[...new Set(S.rows.map(r=>String(r.date).slice(0,4)))].sort().reverse();
   $('pSel').innerHTML=`<option value="all">All time</option>${ys.map(y=>`<option value="${esc(y)}">${esc(y)}</option>`).join('')}<option value="d30">Last 30 days</option><option value="d90">Last 90 days</option><option value="d365">Last 12 months</option><option value="custom">Pick dates</option>`;
   $('pSel').value=cur&&[...$('pSel').options].some(o=>o.value===cur)?cur:'all';periodUI()}
-$('pSel').onchange=()=>{periodUI();render()};$('pFrom').onchange=render;$('pTo').onchange=render;$('gSel').onchange=render;
+$('pSel').onchange=()=>{S.mttAll=false;periodUI();render()};$('pFrom').onchange=render;$('pTo').onchange=render;$('gSel').onchange=render;
 
 function render(){header();if(S.view==='log')renderLog();if(S.view==='reports')renderReports();if(S.view==='history')renderHistory()}
 
